@@ -1,0 +1,52 @@
+name: Build A1 Print APK
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build Kiri:Moto slicing engine
+        run: bash kiri/prepare-kiri.sh
+
+      - name: Smoke test - slice a cube in headless Chrome
+        run: |
+          mkdir -p "$RUNNER_TEMP/smoke" && cd "$RUNNER_TEMP/smoke"
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund puppeteer-core@23
+          cp "$GITHUB_WORKSPACE/kiri/smoke-test.mjs" .
+          node smoke-test.mjs "$GITHUB_WORKSPACE/app/src/main/assets/www" "$(which google-chrome || which chromium)"
+
+      - name: Upload smoke-test gcode
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-cube-gcode
+          path: ${{ runner.temp }}/smoke/smoke-cube.gcode
+          if-no-files-found: ignore
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
+      - name: Build APK
+        run: gradle --no-daemon :app:assembleDebug
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: A1Print-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
